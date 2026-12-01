@@ -35,8 +35,8 @@ jobs:
         with:
           name: maintai-modele
           path: |
-            TPS/TP7/models/
-            TPS/TP7/data/sensors.csv
+            TP/TP7/models/
+            TP/TP7/data/sensors.csv
 
   image:
     # TODO sprint 1 : ce job ne doit démarrer que si le job test est vert (needs)
