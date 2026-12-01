@@ -20,7 +20,7 @@ services:
     environment:
       MAINTAI_API_URL: http://api:8000 # le nom du service, pas localhost
     ports:
-      - "8501:8501"
+      - "${MAINTAI_UI_PORT:-8501}:8501"
     volumes:
       - ./data:/app/data:ro            # les données de l'onglet « Données »
     depends_on:

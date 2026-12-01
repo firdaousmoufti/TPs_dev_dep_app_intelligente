@@ -93,7 +93,8 @@ dvc pull                                       # récupérer les données depuis
 ## Lancer MaintAI avec Docker (TP6)
 
 ```bash
-python -m maintai.dataset & python -m maintai.train   # le modèle, dans models/
+python -m maintai.dataset
+python -m maintai.train                                # le modèle, dans models/
 copy .env.example .env                                  # puis choisir une clé
 docker build -t maintai:0.4.0 .                         # l'image : code + bibliothèques
 docker run -d --name maintai-api -p 8000:8000 --env-file .env -v "%cd%\models:/app/models:ro" maintai:0.4.0
@@ -106,8 +107,10 @@ L'image ne contient ni le modèle, ni les données, ni la clé : ils arrivent au
 
 ## Intégration continue, déploiement et surveillance (TP7)
 
+Si le port 8501 est déjà occupé, ajouter `MAINTAI_UI_PORT=8502` dans le fichier `.env` du projet et ouvrir http://localhost:8502 après le démarrage de Compose.
+
 Le fichier `.github/workflows/ci.yml` est à la **racine du dépôt** (GitHub ne le lit pas ailleurs).
-À chaque push et pull request, GitHub Actions lance : `ruff check`, l'entraînement, `pytest`, `docker build`.
+À chaque push sur `main` et à chaque pull request, GitHub Actions exécute les commandes depuis `TP/TP7` : `ruff check`, génération des données, entraînement, `pytest`, puis `docker build`.
 Un tag `v*` publie en plus l'image sur `ghcr.io/<compte>/maintai:<tag>`.
 
 ```bash
@@ -122,7 +125,7 @@ docker compose up -d                             # http://<IP>:8000/health depui
 docker compose logs -f api                       # une ligne par requête : méthode, chemin, code, durée
 ```
 
-Retour arrière : remettre l'ancien tag dans `MAINTAI_IMAGE` (`.env`), puis `docker compose up -d`.
+Pour revenir à une version précédente, arrêter les services, restaurer les dossiers `models/` et `data/` de son artefact, remettre son tag dans `MAINTAI_IMAGE`, puis lancer `docker compose up -d`. Vérifier `model_loaded` dans `/health` et la version dans `/docs`.
 
 Surveillance :
 

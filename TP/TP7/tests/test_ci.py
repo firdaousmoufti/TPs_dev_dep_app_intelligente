@@ -37,6 +37,17 @@ def test_workflow_works_in_the_project_folder():
         assert wf["defaults"]["run"]["working-directory"] == expected
 
 
+def test_ci_generates_and_uploads_the_deployment_files():
+    steps = workflow()["jobs"]["test"]["steps"]
+    commands = [step.get("run") for step in steps]
+    assert commands.index("python -m maintai.dataset") < commands.index("python -m maintai.train")
+    setup = next(step["with"] for step in steps if step.get("uses", "").startswith("actions/setup-python@"))
+    assert (repo_root() / setup["cache-dependency-path"]).resolve() == ROOT / "requirements.txt"
+    artifact = next(step["with"] for step in steps if step.get("uses", "").startswith("actions/upload-artifact@"))
+    paths = {(repo_root() / path).resolve() for path in artifact["path"].splitlines()}
+    assert paths == {ROOT / "models", ROOT / "data" / "sensors.csv"}
+
+
 def test_workflow_lints_tests_and_builds_the_image():
     runs = all_runs(workflow())
     for command in ("pip install -r requirements.txt", "ruff check", "pytest", "docker build"):

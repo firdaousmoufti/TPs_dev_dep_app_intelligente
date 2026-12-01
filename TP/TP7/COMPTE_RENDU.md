@@ -1,157 +1,88 @@
-# Compte rendu · TP7 : intégration continue, surveillance et déploiement
+# Compte rendu du TP7 · Intégrer, surveiller et déployer MaintAI
 
-**Groupe :** …  ·  **Membres :** …  ·  **Date :** …
+Vérification locale du 1er décembre 2026. Groupe et membres à renseigner par les participants.
 
-> Remplissez chaque partie dans ce fichier, puis rendez-le avec la pull request du TP7.
-> Collez les sorties du terminal entre les lignes ``` (trois accents graves).
+## 1. Mise en place
 
----
+Le projet Python se trouve dans `TP/TP7`. Le workflow est à la racine du dépôt, dans [ci.yml](../../.github/workflows/ci.yml). Le générateur a produit 5 000 relevés. L'entraînement en a utilisé 4 000 et l'évaluation 1 000. Sur ce jeu de test, le modèle atteint un rappel de 0,750 au seuil de 0,3. Le classifieur majoritaire a un rappel nul.
 
-## 1. Mise en place (dans `TP/TP7`)
+Ruff a validé le code. Résultat de pytest sous Windows avec Python 3.11 : `51 passed, 4 warnings in 31.68s`. Les 50 tests du TP et un test de régression sur les commandes et les chemins de la CI ont réussi.
 
-Où se trouve votre fichier `ci.yml` dans le dépôt (chemin complet depuis la racine) ?
+## 2. Sprint 1 · Intégration continue
 
-…
+Le job `test` installe les dépendances et le paquet, lance Ruff, génère les données, entraîne le modèle, exécute pytest et conserve le modèle et le CSV. Le job `image` dépend de sa réussite. Il construit l'image et la publie uniquement pour les tags de version `v*`. Le YAML exact des deux jobs figure dans le [workflow](../../.github/workflows/ci.yml).
 
-Dernière ligne de `python -m pytest` après la mise en place :
+Le dernier run disponible sur `main` avant correction a échoué sur `pip install -r requirements.txt`. Le job de test a duré cinq secondes. Les commandes suivantes, pytest, l'envoi de l'artefact et le job image ont été ignorés. Aucun test Python n'a été exécuté dans ce run. [Journal GitHub Actions](https://github.com/firdaousmoufti/TPs_dev_dep_app_intelligente/actions/runs/46709846694)
 
+Le workflow cherchait les dépendances à la racine et appelait le module inexistant `maintai.generate`. La correction utilise `TP/TP7` pour les commandes, des chemins relatifs à la racine pour le cache et l'artefact, et le module `maintai.dataset` pour produire le CSV.
+
+GitHub découvre les workflows dans `.github/workflows/` à la racine du dépôt. Fusionner une PR rouge ferait entrer sur `main` une version qui a échoué à une vérification ou dont les étapes suivantes restent à valider.
+
+## 3. Sprint 2 · Surveillance
+
+Essai local avec Docker Compose, un journal initialement vide et le CSV d'entraînement de 5 000 relevés. Les deux simulations ont utilisé la clé de l'environnement du conteneur.
+
+| Commande dans le conteneur API | Prédictions | Alertes | Écart de température, en écarts-types | Sortie de drift |
+|---|---:|---:|---:|---|
+| `python -m maintai.simulate` | 50 | 10 | 0,02 | 0, aucune dérive |
+| `python -m maintai.simulate --hotter 15 --seed 2` | 50 de plus | 19 | 0,76 sur les 100 relevés | 1, dérive de température uniquement |
+
+Réponse de `GET /stats` après un appel à `/health` et 100 prédictions.
+
+```json
+{"requests":101,"errors":0,"mean_latency_ms":6.0,"by_status":{"200":101}}
 ```
-(collez ici)
+
+Extrait du journal du conteneur API.
+
+```text
+2026-12-01 18:08:43,670 INFO POST /v1/predict 200 4.5 ms
+2026-12-01 18:08:43,676 INFO POST /v1/predict 200 5.2 ms
+2026-12-01 18:08:45,711 INFO GET /stats 200 1.3 ms
 ```
 
-## 2. Sprint 1 : le fichier ci.yml
+## 4. Sprint 3 · Déploiement
 
-Votre fichier `ci.yml` (les deux jobs) :
+L'image locale `maintai:0.5.0` a été construite. Docker Compose a démarré les services `api` et `ui`. Depuis le poste hôte, `http://127.0.0.1:8000/health` a renvoyé `{"status":"ok","model_loaded":true}`. La sonde Streamlit `http://127.0.0.1:8502/_stcore/health` a répondu `ok`. Le port hôte 8501 était occupé.
 
-```yaml
-(collez ici)
-```
+Le poste de déploiement a besoin de Docker avec Compose, de la configuration locale et de l'artefact du tag. L'image fournit Python, les bibliothèques et l'application. Un journal neuf contenant uniquement des relevés chauds devrait produire un écart supérieur à 0,76 car les 50 relevés normaux du premier essai diluent le décalage moyen.
 
-Le premier run de la pull request :
-
-| Question | Réponse |
+| Preuve attendue en conditions de déploiement | État |
 |---|---|
-| lien du run (onglet Actions) | |
-| durée | |
-| étape en échec | |
-| étapes et job « skipped » | |
-| tests en échec (journal de l'étape rouge) | |
+| Image publique GHCR issue du run du tag | Publication à confirmer |
+| Accès à l'API et à l'interface depuis un second PC | Essai réseau à réaliser |
+| Dérive sur le poste distant | Mesure à relever sur ce poste |
+| Passage à v0.5.1, retour à v0.5.0 et durée | Manipulation à réaliser et à chronométrer |
 
-**Piège.** Avec `ci.yml` resté dans `TP/TP7/.github/workflows/`, que montre l'onglet Actions ? Pourquoi ?
+## 5. Comparaison des plateformes
 
-…
-
-Pourquoi ne faut-il pas fusionner une pull request rouge ?
-
-…
-
-## 3. Sprint 2 : surveiller
-
-Trois lignes de `docker compose logs api` :
-
-```
-(collez ici)
-```
-
-Réponse de `GET /stats` après vos essais :
-
-```
-(collez ici)
-```
-
-| Relevés envoyés | Commande | Sortie de `python -m maintai.drift` (variable, écart) | Code de sortie |
+| Critère | Chaîne du TP | Kubeflow | Azure Machine Learning |
 |---|---|---|---|
-| normaux | `simulate --key ...` | | |
-| puis plus chauds | `simulate --key ... --hotter 15 --seed 2` | | |
+| Exécution | Runner GitHub et poste Docker | Cluster Kubernetes | Espace de travail Azure et ressources de calcul |
+| Installation et coûts | Docker, dépendances d'entraînement, stockage et minutes CI | Installer les composants et exploiter le cluster | Abonnement, calcul, stockage et services utilisés |
+| Suivi | Runs et métriques MLflow | Expériences et exécutions dans Kubeflow Pipelines | Expériences, métriques et intégration MLflow |
+| Planification | Workflow déclenché par Git, planification à ajouter | Exécutions récurrentes de pipelines | Jobs et pipelines planifiables |
+| Mise en service | Image GHCR et Docker Compose | Service d'inférence sur le cluster, par exemple KServe | Points de terminaison en ligne ou par lots |
+| Surveillance | Journaux HTTP, compteurs, contrôle des moyennes | Métriques de services et contrôle de dérive à configurer | Surveillance de modèles et alertes configurables |
+| Quand la choisir | Un modèle, un poste, une petite équipe | Plusieurs pipelines et capacité d'exploitation Kubernetes | Besoin de calcul géré, d'accès partagés et de gouvernance Azure |
 
-Le run de la pull request après le sprint 2 : lien, durée, résultat.
+Pour MaintAI, conserver la chaîne du TP facilite la reproduction sur un poste et suffit au volume testé. Réévaluer ce choix lorsque les entraînements concurrents, la disponibilité attendue ou l'administration de plusieurs équipes dépassent les capacités du poste. [Documentation Kubeflow](https://www.kubeflow.org/docs/components/) · [Documentation Azure ML](https://learn.microsoft.com/en-us/azure/machine-learning/overview-what-is-azure-machine-learning?view=azureml-api-2)
 
-…
+## 6. Décision d'architecture
 
-## 4. Sprint 3 : publier et déployer
-
-Le nom complet de l'image publiée (dernière ligne de l'étape « Publier l'image ») :
-
-```
-ghcr.io/…/maintai:…
-```
-
-Sur le PC de déploiement (prénom du membre : …), sortie de `docker compose ps` :
-
-```
-(collez ici)
-```
-
-| Essai, depuis un **autre** PC | Adresse utilisée | Réponse |
-|---|---|---|
-| `GET /health` | `http://<IP>:8000/health` | |
-| l'interface Streamlit | `http://<IP>:8501` | |
-| `simulate --url ... --hotter 15` | | |
-
-Sortie de `docker compose exec api python -m maintai.drift` sur le PC de déploiement :
-
-```
-(collez ici)
-```
-
-Pourquoi l'écart de `temperature_c` est-il plus grand ici qu'au sprint 2, pour des relevés aussi chauds ?
-
-…
-
-Mise à jour puis retour arrière :
-
-| Étape | Valeur de `MAINTAI_IMAGE` | Version affichée dans `/docs` | Durée |
-|---|---|---|---|
-| version 1 | | | |
-| version 2 | | | |
-| retour arrière | | | |
-
-Que faut-il sur le PC de déploiement ? Qu'est-ce qui n'y est **pas** ?
-
-…
-
-## 5. Comparaison : MLflow + Docker + GitHub Actions, Kubeflow, Azure ML
-
-Une page au plus. Complétez le tableau avec la démonstration et vos lectures.
-
-| Critère | Notre chaîne (MLflow, DVC, Docker, Actions) | Kubeflow | Azure ML |
-|---|---|---|---|
-| Où ça tourne | | | |
-| Ce qu'il faut installer ou payer | | | |
-| Suivi des expériences | | | |
-| Pipeline d'entraînement planifié | | | |
-| Mise en service du modèle | | | |
-| Surveillance | | | |
-| Quand ça vaut la complexité | | | |
-
-Pour MaintAI aujourd'hui, que recommandez-vous, et à partir de quand changeriez-vous d'avis ?
-
-…
-
-## 6. Décision : l'ADR 006
-
-Dans `docs/adr/006-deploiement.md` : comment l'image et le modèle arrivent sur le PC de déploiement, et comment revenir en arrière. Résumez en deux phrases :
-
-…
+Le déploiement associe l'image d'un tag à l'artefact du même run. Le retour arrière restaure le tag, le modèle et les données de référence de la version précédente. [ADR 006](../../docs/adr/006-deploiement.md)
 
 ## 7. Questions de compréhension
 
-1. Intégration continue : que vérifie-t-elle, et que ne vérifie-t-elle pas ?
-   …
-2. Pourquoi l'image n'est-elle publiée que pour un tag `v*`, et pas à chaque push ?
-   …
-3. Le mot de passe de ghcr.io n'apparaît nulle part dans `ci.yml`. D'où vient-il ?
-   …
-4. `/health` répond `ok` mais les prédictions sont fausses. Lequel des trois niveaux de surveillance peut le voir ?
-   …
+1. La CI vérifie les contrôles programmés sur la révision testée. La disponibilité sur le réseau cible et la qualité des prédictions futures exigent des mesures en exploitation.
+2. Le tag désigne explicitement une version à distribuer et permet de retrouver la version précédente.
+3. GitHub Actions génère le jeton temporaire `GITHUB_TOKEN`. Le job de publication reçoit la permission `packages: write`.
+4. La surveillance du modèle peut signaler une dérive des entrées. Pour établir que les prédictions sont fausses, il faut comparer les alertes aux pannes réellement observées et mesurer, par exemple, le rappel.
 
-## 8. Le rendu Git
+## 8. État du rendu Git
 
-- Lien de la pull request : …
-- La CI est verte sur la pull request : oui / non
-- Le tag `tp7` existe sur GitHub : oui / non
-- `git status` avant le commit : `.env`, `models/`, `logs/` ou `data/*.csv` apparaissaient-ils ? oui / non
+Au moment de la consultation, l'API publique du dépôt renvoyait quatre runs en échec sur `main`, aucune pull request et aucun tag. La validation distante des corrections reste à obtenir. Git ignore désormais le CSV imbriqué du projet, les modèles, les logs et le fichier `.env`.
 
-## 9. Ce qui reste flou
+## 9. Points à compléter par le groupe
 
-…
+Renseigner les participants, puis joindre les preuves de la PR, du déploiement sur un autre poste et du retour arrière mesuré.
